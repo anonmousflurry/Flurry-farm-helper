@@ -1,21 +1,59 @@
---// Flurry's Auto Farmer (key system built in, single file)
+--// Flurry's Farmer (key system built in, single file)
+--
+-- WHO CAN USE IT
+--  * Only the Roblox account named in WHITELIST. On any other account the file does nothing and shows nothing.
+--  * Put this file in your executor's "autoexec" folder and it starts by itself when you join a game.
+--    The key box shows up, and once a key has been accepted it is remembered and logs in on its own next time.
 --
 -- HOW KEYS WORK
---  * Keys are 33 digits. This file only holds a scrambled version of each key, never the key itself.
+--  * A key is 33 digits: 5 digits for the minutes it lasts (00000 = lifetime), 14 random digits,
+--    and 14 check digits worked out from the rest. The file never contains a list of keys; it
+--    only checks that a key's check digits are right.
 --  * The first time a key is used on a device, the clock starts and the key is saved to that device
 --    (in a small file in your executor's workspace folder). The time keeps going down while offline.
 --  * A key's saved file can't be copied to another device: it is tied to the device ID.
 --
--- TO MAKE A NEW KEY
---  1. Write any 33 digits, put them in MAKE_KEY below, set MAKE_MINUTES (0 = no time limit), and run the script.
---  2. It prints a line. Paste that line into the KEYS table below, then clear MAKE_KEY again.
+-- TO MAKE NEW KEYS
+--  Set MAKE_COUNT (how many) and MAKE_MINUTES (0 = lifetime, 60 = one hour) below, run the script,
+--  and the keys print in the console. Then set MAKE_COUNT back to 0.
 --  Do not change SALT after making keys, or every key stops working.
+--  To switch off a key you gave out, put its 14 random digits (digits 6 to 19) in BLOCKED.
 
 local SALT = "6b57d31fa7ec2eb9"
-local KEYS = {
-    ["1953308070-804370822"] = 60,   -- one hour
-}
-local MAKE_KEY, MAKE_MINUTES = "", 60
+local MAKE_COUNT, MAKE_MINUTES = 0, 60
+local BLOCKED = {}   -- e.g. BLOCKED = {["12345678901234"] = true}
+
+local WHITELIST = "Anonymous_flurry"   -- only this Roblox account can use the script; anyone else gets nothing at all
+if not game:IsLoaded() then game.Loaded:Wait() end
+local _me = game:GetService("Players").LocalPlayer
+if not _me or _me.Name:lower() ~= WHITELIST:lower() then return end
+
+local function checkDigits(body)   -- the 14 check digits for the first 19 digits
+    local a, b = 7, 11
+    local s = body .. "|" .. SALT
+    for i = 1, #s do
+        local c = s:byte(i)
+        a = (a * 131 + c) % 2147483647
+        b = (b * 137 + c) % 2147483629
+    end
+    return string.format("%07d%07d", a % 10000000, b % 10000000)
+end
+local function keyInfo(k)   -- minutes the key lasts (0 = lifetime) if it is genuine, otherwise nil
+    if #k ~= 33 or k:find("%D") then return nil end
+    if k:sub(20) ~= checkDigits(k:sub(1, 19)) then return nil end
+    if BLOCKED[k:sub(6, 19)] then return nil end
+    return tonumber(k:sub(1, 5))
+end
+if MAKE_COUNT > 0 then
+    local rng = Random.new()
+    for _ = 1, MAKE_COUNT do
+        local body = string.format("%05d", math.clamp(MAKE_MINUTES, 0, 99999))
+        for _ = 1, 14 do body = body .. rng:NextInteger(0, 9) end
+        print(body .. checkDigits(body))
+    end
+    warn("Those are your new keys. Set MAKE_COUNT back to 0.")
+    return
+end
 
 local function hashKey(k)
     local a, b = 7, 11
@@ -26,11 +64,6 @@ local function hashKey(k)
         b = (b * 137 + c) % 2147483629
     end
     return a .. "-" .. b
-end
-if MAKE_KEY ~= "" then
-    print('    ["' .. hashKey(MAKE_KEY) .. '"] = ' .. MAKE_MINUTES .. ',')
-    warn("Copy the line above into the KEYS table.")
-    return
 end
 
 local KEY_FILE = "FlurryKey.txt"
@@ -77,7 +110,7 @@ local function gate()
     lastAt = now
     local ok = type(AUTH.token) == "string" and type(AUTH.hwid) == "string" and type(AUTH.m) == "number"
         and type(AUTH.expires) == "number" and type(AUTH.now) == "number" and type(AUTH.t0) == "number"
-        and AUTH.m >= 2 and AUTH.proof == authProof()
+        and AUTH.m >= 2 and AUTH.proof == authProof() and LP.Name:lower() == WHITELIST:lower()
     if ok then
         local r = remaining()
         if r and r <= 0 then ok = false end   -- time is up
@@ -94,13 +127,13 @@ end
 --==================== MAIN SCRIPT (runs only after the key is accepted) ====================
 local function runMain()
 if not gate() then return end
---// Flurry’s Auto Farmer
+--// Flurry’s Farmer
 
 local AR = {on = false}   -- shared between the two parts
 
---==================== AUTO FARMER ====================
+--==================== FARMER ====================
 task.spawn(function()
---// Flurry’s Auto Farmer: Interact Range (fixed at 17), Size, Anchor and Auto Interact. "-" minimizes, RightShift hides/shows.
+--// Flurry’s Farmer: Interact Range (fixed at 17), Size, Anchor and Auto Interact. "-" minimizes, RightShift hides/shows.
 if not game:IsLoaded() then game.Loaded:Wait() end
 
 local Players = game:GetService("Players")
@@ -433,7 +466,7 @@ end
 
 local panel = round(make("Frame", {Size = UDim2.fromOffset(210, 306), Position = UDim2.new(1, -220, 0.5, -153),
     BackgroundColor3 = DARK, BorderSizePixel = 0, Active = true}, gui))
-local title = label("Flurry’s Auto Farmer", 4, panel)
+local title = label("Flurry’s Farmer", 4, panel)
 title.Size = UDim2.fromOffset(158, 30)
 title.TextScaled = true
 title.Font = Enum.Font.GothamBlack
@@ -1162,9 +1195,9 @@ end
 
 local function check(key, hwid)
     if not canFile then return nil, "Your executor can't save files, so keys can't be checked" end
-    local kh = hashKey(key)
-    local mins = KEYS[kh]
+    local mins = keyInfo(key)
     if not mins then return nil, "Invalid key" end
+    local kh = hashKey(key)
     local now = os.time()
     local lic = loadLic(kh)
     if lic == false then return nil, "License file was changed" end
@@ -1197,7 +1230,7 @@ local gui = make("ScreenGui", {Name = "FlurryKeyGui", ResetOnSpawn = false}, par
 local panel = make("Frame", {Size = UDim2.fromOffset(300, 170), Position = UDim2.new(0.5, -150, 0.5, -85),
     BackgroundColor3 = DARK, BorderSizePixel = 0, Active = true, Draggable = true}, gui)
 make("UICorner", {CornerRadius = UDim.new(0, 10)}, panel)
-make("TextLabel", {Text = "Flurry's Auto Farmer", Size = UDim2.new(1, 0, 0, 34), BackgroundTransparency = 1,
+make("TextLabel", {Text = "Flurry's Farmer", Size = UDim2.new(1, 0, 0, 34), BackgroundTransparency = 1,
     TextColor3 = WHITE, Font = Enum.Font.GothamBlack, TextSize = 18}, panel)
 local box = make("TextBox", {Size = UDim2.new(1, -32, 0, 34), Position = UDim2.fromOffset(16, 44), BackgroundColor3 = ROW,
     TextColor3 = WHITE, PlaceholderText = "Enter your 33-digit key", PlaceholderColor3 = Color3.fromRGB(170, 150, 200),
@@ -1208,6 +1241,8 @@ local submit = make("TextButton", {Size = UDim2.new(1, -32, 0, 34), Position = U
 make("UICorner", {CornerRadius = UDim.new(0, 8)}, submit)
 local status = make("TextLabel", {Size = UDim2.new(1, -32, 0, 30), Position = UDim2.fromOffset(16, 130), BackgroundTransparency = 1,
     TextColor3 = WHITE, Font = Enum.Font.Gotham, TextSize = 13, TextWrapped = true, Text = ""}, panel)
+
+status.Text = "Welcome, " .. LP.Name .. ". Enter your key."
 
 --// timer at the top of the screen (counts real time, also while you are offline)
 local function startTimer()
